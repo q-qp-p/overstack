@@ -1,4 +1,4 @@
-# Overstack 1.4 · Choosing components
+# Overstack 1.5 · Choosing components
 
 Run these commands in a trusted Git checkout with Python 3.10+. On Windows use `py -3` in place of `python3`. Python 3.11+ provides full TOML parsing for custom Codex settings.
 
@@ -22,7 +22,7 @@ Git hook activation is local to the repository and normally shared by its linked
 | Profile | Enabled |
 | --- | --- |
 | `lite` | Guard, Brief, pre-commit secret checks and pre-push history checks |
-| `standard` | Lite plus Loop, Stop, Changed and Worktree |
+| `standard` | Lite plus Taint (`taint.py`), Loop, Stop, Changed and Worktree |
 | `full` (default) | Standard plus test delta, diff budget support and independent cross-review (`cross_review.py`) |
 
 Doctor and the manager are always available. Switching profiles preserves the client list. Use `python3 .harness/manage.py clients codex claude antigravity opencode` with the names you want. Unselected clients lose their Overstack hook registrations. Their other settings remain in place. OpenCode uses permission settings only.
@@ -41,6 +41,25 @@ Disabling a file parks it next to the original with a `.disabled` suffix. The ma
 Disabling Stop also disables `diff_budget`. Disabling `pre_commit` disables `test_delta`. Enabling either dependent check restores its parent. Run `python3 .harness/cross_review.py --base main --criteria "..."` for an independent second-agent review; a live review requires a separate invocation and can consume model quota. When budget support is on, set positive limits in `.harness/budget.json` such as `{"max_prod_files":3,"max_prod_loc":100}`. No numerical limits are imposed by default.
 
 For manual changes, edit `.harness/config.json` and run `python3 .harness/manage.py apply`. Use all the boolean keys and keep dependencies consistent. The manager runs Doctor after changes.
+
+## Lean MCP & Taint quarantine (`Context7` + `web-research`)
+
+`opencode.json` ships with `Context7` as the sole main-session documentation MCP and `Exa` locked inside the read-only `web-research` subagent (`exa_*: false` in the main session, no `.env` or `Bash` access). Switch search providers or disable MCP via `manage.py`:
+
+```sh
+python3 .harness/manage.py mcp lean    # Context7 + quarantined Exa (default)
+python3 .harness/manage.py mcp tavily  # Context7 + quarantined Tavily ({env:TAVILY_API_KEY})
+python3 .harness/manage.py mcp brave   # Context7 + quarantined Brave ({env:BRAVE_API_KEY})
+python3 .harness/manage.py mcp off     # Air-gapped: no remote MCPs
+```
+
+Scan untrusted external HTML, issues or take-home files at 0 tokens before feeding them to an agent:
+
+```sh
+python3 .harness/taint.py scan incoming/brief.html --mark
+python3 .harness/taint.py status
+python3 .harness/taint.py clear        # human operator only; blocked in guard.py
+```
 
 ## Third-party skills (`npx skills`)
 

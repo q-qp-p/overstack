@@ -15,7 +15,24 @@ SAFE_ENV_NAMES = {".env.example", ".env.sample", ".env.template", ".env.schema"}
 PATCH_PATH = re.compile(r"^\*\*\* (?:Add File|Delete File|Update File|Move to):\s*(.+)$", re.M)
 POSIX_SHELLS = {"sh", "bash", "dash", "zsh", "ksh"}
 PWSH_SHELLS = {"powershell", "pwsh"}
-EMBEDDED_ENV = re.compile(r"(?:^|[\s'\"/\\=(,:])(\.env(?:\.[A-Za-z0-9_.-]+)?)(?=$|[\s'\"/\\),;:])", re.I)
+EMBEDDED_ENV = re.compile(r"(?:^|[\s'\"/\\=(,:@])(\.env(?:\.[A-Za-z0-9_.-]+)?)(?=$|[\s'\"/\\),;:])", re.I)
+TAINT_MARKER_RE = re.compile(r"(?:^|[\s'\"/\\=])overstack-taint\.json(?=$|[\s'\"/\\])", re.I)
+TAINTED_NET_BINS = {
+    "curl", "wget", "iwr", "irm", "invoke-webrequest", "invoke-restmethod",
+    "ssh", "scp", "sftp", "rsync", "nc", "ncat", "netcat", "telnet", "gh",
+}
+
+
+def session_tainted(root: Path) -> bool:
+    for candidate in (root / ".git/overstack-taint.json", root / ".harness/overstack-taint.json"):
+        if candidate.is_file():
+            try:
+                data = json.loads(candidate.read_text(encoding="utf-8"))
+                if isinstance(data, dict) and data.get("tainted"):
+                    return True
+            except (OSError, json.JSONDecodeError):
+                return True
+    return False
 
 
 def protected(path: str) -> bool:
@@ -24,9 +41,12 @@ def protected(path: str) -> bool:
 
 
 def check_path(path: str, root: Path, write: bool = True) -> str | None:
-    resolved = Path(os.path.realpath(root / path))
-    if protected(path) or protected(str(resolved)):
+    clean = path.lstrip("@<")
+    resolved = Path(os.path.realpath(root / clean))
+    if protected(clean) or protected(str(resolved)):
         return "Blocked access to a protected .env file."
+    if TAINT_MARKER_RE.search(clean) or TAINT_MARKER_RE.search(str(resolved)):
+        return "Blocked agent modification of Overstack Taint marker (human-only clear)."
     if write and not resolved.is_relative_to(root):
         return "Blocked write outside the workspace root."
     return None
@@ -105,6 +125,16 @@ def check_skills_cli(args: list[str]) -> str | None:
 def check_invocation(name: str, args: list[str], remote_pipe: bool, root: Path) -> str | None:
     low = name.lower().removesuffix(".exe").removesuffix(".cmd")
     opts = flags(args)
+    if low == "untaint" or any(os.path.basename(a.replace("\\", "/")).lower() == "untaint" for a in args):
+        return "clearing Taint markers is restricted to a human operator (untaint)"
+    if any(TAINT_MARKER_RE.search(a) for a in args):
+        return "modifying overstack-taint.json is restricted to a human operator"
+    if low in {"python", "python3", "py"} or any(a.endswith("taint.py") for a in args):
+        joined_low = [a.lower() for a in args]
+        if any(a.endswith("taint.py") for a in joined_low) and ("clear" in joined_low or "untaint" in joined_low):
+            return "clearing Overstack Taint is restricted to a human operator (taint.py clear)"
+    if low in TAINTED_NET_BINS and session_tainted(root):
+        return f"session is tainted by untrusted external data; outbound '{low}' is quarantined until human clears taint"
     if low == "skills":
         if reason := check_skills_cli(args):
             return reason
@@ -184,7 +214,9 @@ def inspect_command(command: str, root: Path) -> str | None:
         elif token in {">", ">>", ">|", "&>", "&>>"}:
             redirect = True
         else:
-            path = token.split("=", 1)[-1]
+            path = token.split("=", 1)[-1].lstrip("@<")
+            if TAINT_MARKER_RE.search(path):
+                return "Blocked shell access to Overstack Taint marker."
             if protected(path) or protected(os.path.realpath(root / path)):
                 return "Blocked shell access to a protected .env file."
             if redirect:

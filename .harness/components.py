@@ -15,13 +15,13 @@ from bindings import PATHS, unique_keys
 CONFIG = ".harness/config.json"
 CORE = ("run.sh", "manage.py", "doctor.py", "skills.py", "components.py", "bindings.py", "config.json")
 HOOKS = ("guard", "loop", "stop")
-TOOLS = (*HOOKS, "brief", "changed", "worktree", "cross_review", "diff_budget")
+TOOLS = (*HOOKS, "taint", "brief", "changed", "worktree", "cross_review", "diff_budget")
 GIT = {"pre_commit": "pre-commit", "pre_push": "pre-push", "test_delta": "test_delta.py"}
 SKILLS: tuple[str, ...] = ()
 DEPENDENCIES = {"diff_budget": "stop", "test_delta": "pre_commit"}
 PROFILES = {
     "lite": {"guard", "brief", "pre_commit", "pre_push"},
-    "standard": {"guard", "brief", "pre_commit", "pre_push", "loop", "stop", "changed", "worktree"},
+    "standard": {"guard", "taint", "brief", "pre_commit", "pre_push", "loop", "stop", "changed", "worktree"},
     "full": set(TOOLS) | set(GIT),
 }
 

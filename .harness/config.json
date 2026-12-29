@@ -4,6 +4,7 @@
     "guard": true,
     "loop": true,
     "stop": true,
+    "taint": true,
     "brief": true,
     "changed": true,
     "worktree": true,
